@@ -1,5 +1,5 @@
 """
-LLM解析モジュール - Claude APIを使用したトピック解析・編集計画生成
+LLM解析モジュール - Gemini APIを使用したトピック解析・編集計画生成
 """
 import json
 import re
@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from anthropic import Anthropic
+import google.generativeai as genai
 
 import sys
 sys.path.append(str(Path(__file__).parent.parent))
-from config import ANTHROPIC_API_KEY, LLM_MODEL
+from config import GEMINI_API_KEY, LLM_MODEL
 from src.transcriber import Transcript, Segment, format_timestamp
 from src.editor import EditPlan, ClipRange
 
@@ -25,14 +25,15 @@ class Topic:
     summary: str  # 要約
 
 
-def get_client() -> Anthropic:
-    """Anthropicクライアントを取得"""
-    if not ANTHROPIC_API_KEY:
+def get_model() -> genai.GenerativeModel:
+    """Geminiモデルを取得"""
+    if not GEMINI_API_KEY:
         raise ValueError(
-            "ANTHROPIC_API_KEYが設定されていません。\n"
-            "環境変数 ANTHROPIC_API_KEY を設定してください。"
+            "GEMINI_API_KEYが設定されていません。\n"
+            "環境変数 GEMINI_API_KEY を設定してください。"
         )
-    return Anthropic(api_key=ANTHROPIC_API_KEY)
+    genai.configure(api_key=GEMINI_API_KEY)
+    return genai.GenerativeModel(LLM_MODEL)
 
 
 def prepare_transcript_for_llm(transcript: Transcript, max_chars: int = 50000) -> str:
@@ -75,7 +76,7 @@ def analyze_topics(transcript: Transcript) -> list[Topic]:
     Returns:
         トピックのリスト
     """
-    client = get_client()
+    model = get_model()
 
     transcript_text = prepare_transcript_for_llm(transcript)
 
@@ -84,7 +85,7 @@ def analyze_topics(transcript: Transcript) -> list[Topic]:
 文字起こし:
 {transcript_text}
 
-以下のJSON形式で回答してください。必ず有効なJSONのみを返してください：
+以下のJSON形式で回答してください。必ず有効なJSONのみを返してください。説明文は不要です：
 {{
   "topics": [
     {{
@@ -100,18 +101,13 @@ def analyze_topics(transcript: Transcript) -> list[Topic]:
 - トピックは内容の区切りで分割してください
 - 雑談、本題、質問コーナーなど、内容の変わり目を捉えてください
 - 各トピックは少なくとも1分以上の長さにしてください
+- JSONのみを返してください。マークダウンのコードブロックは不要です。
 """
 
-    response = client.messages.create(
-        model=LLM_MODEL,
-        max_tokens=4096,
-        messages=[
-            {"role": "user", "content": prompt}
-        ],
-    )
+    response = model.generate_content(prompt)
 
     # レスポンスをパース
-    response_text = response.content[0].text
+    response_text = response.text
 
     # JSONを抽出
     topics = parse_topics_response(response_text, transcript.duration)
@@ -121,6 +117,10 @@ def analyze_topics(transcript: Transcript) -> list[Topic]:
 
 def parse_topics_response(response_text: str, duration: float) -> list[Topic]:
     """LLMのレスポンスからトピックをパース"""
+    # マークダウンのコードブロックを除去
+    response_text = re.sub(r'```json\s*', '', response_text)
+    response_text = re.sub(r'```\s*', '', response_text)
+
     # JSON部分を抽出
     json_match = re.search(r'\{[\s\S]*\}', response_text)
     if not json_match:
@@ -184,7 +184,7 @@ def generate_edit_plan(
     Returns:
         編集計画
     """
-    client = get_client()
+    model = get_model()
 
     # トピック一覧を整形
     topics_text = "\n".join([
@@ -209,7 +209,7 @@ def generate_edit_plan(
 
 ユーザーの指示: {user_instruction}{target_info}
 
-以下のJSON形式で回答してください。必ず有効なJSONのみを返してください：
+以下のJSON形式で回答してください。必ず有効なJSONのみを返してください。説明文は不要です：
 {{
   "clips": [
     {{
@@ -227,17 +227,11 @@ def generate_edit_plan(
 - 面白い部分、重要な部分を優先してください
 - 各クリップは文脈が分かるように適切な長さにしてください
 - フィラー（えー、あのー）は自動で削除されるので、それを考慮してください
+- JSONのみを返してください。マークダウンのコードブロックは不要です。
 """
 
-    response = client.messages.create(
-        model=LLM_MODEL,
-        max_tokens=4096,
-        messages=[
-            {"role": "user", "content": prompt}
-        ],
-    )
-
-    response_text = response.content[0].text
+    response = model.generate_content(prompt)
+    response_text = response.text
 
     # レスポンスをパース
     return parse_edit_plan_response(response_text, transcript.duration)
@@ -245,6 +239,10 @@ def generate_edit_plan(
 
 def parse_edit_plan_response(response_text: str, duration: float) -> EditPlan:
     """LLMのレスポンスから編集計画をパース"""
+    # マークダウンのコードブロックを除去
+    response_text = re.sub(r'```json\s*', '', response_text)
+    response_text = re.sub(r'```\s*', '', response_text)
+
     # JSON部分を抽出
     json_match = re.search(r'\{[\s\S]*\}', response_text)
     if not json_match:
@@ -305,7 +303,7 @@ if __name__ == "__main__":
     print("LLM解析モジュールのテスト")
     print(f"使用モデル: {LLM_MODEL}")
 
-    if ANTHROPIC_API_KEY:
+    if GEMINI_API_KEY:
         print("APIキー: 設定済み")
     else:
-        print("APIキー: 未設定（環境変数 ANTHROPIC_API_KEY を設定してください）")
+        print("APIキー: 未設定（環境変数 GEMINI_API_KEY を設定してください）")

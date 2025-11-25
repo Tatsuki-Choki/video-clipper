@@ -20,9 +20,9 @@ WHISPER_MODEL = "large-v3"  # tiny, base, small, medium, large-v2, large-v3
 WHISPER_DEVICE = "auto"  # auto, cpu, cuda
 WHISPER_COMPUTE_TYPE = "auto"  # auto, int8, float16, float32
 
-# LLM設定
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
-LLM_MODEL = "claude-3-haiku-20240307"  # 最安モデル
+# LLM設定（Gemini API）
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+LLM_MODEL = "gemini-2.0-flash"  # 高速・安価モデル
 
 # テロップ設定
 SUBTITLE_FONT = "Hiragino-Sans-W6"  # ヒラギノ角ゴシック W6（太め）
